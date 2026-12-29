@@ -1,6 +1,6 @@
 # InstaFlow – Baseline vs Quantized (CPU)  
 **IE 643 Course Project — “Quantization of InstaFlow Model”**  
-Team: **Sota** • Members: **Akshat Kumar (22B4513), Anirudh Shinde (22B2181)**
+Demo by **Akshat Kumar (22B4513)**
 
 This repo ships a **single-origin app**: a FastAPI backend that **also serves** the comparison-first frontend.  
 You open one URL — `http://localhost:8000/` — type a prompt, and get **side-by-side 512×512 images** from:
@@ -259,5 +259,5 @@ curl http://localhost:8000/healthz
 * **Model:** `XCLiu/instaflow_0_9B_from_sd_1_5`
 * **Quantization:** ONNXRuntime Quantization (static Conv INT8 + dynamic MatMul/Gemm)
 * **Scoring:** `openai/clip-vit-base-patch32`
-* **Team:** **Sota** — Akshat Kumar (22B4513), Anirudh Shinde (22B2181)
+* **Demo maintainer** Akshat Kumar (22B4513)
 

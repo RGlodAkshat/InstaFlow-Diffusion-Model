@@ -4,7 +4,6 @@ import uuid
 from pathlib import Path
 from typing import Optional, Literal, Dict, Any
 
-import numpy as np
 from PIL import Image, ImageEnhance, ImageOps
 
 import torch
@@ -47,6 +46,15 @@ torch.set_num_threads(TORCH_THREADS)
 SESS_OPTS = ort.SessionOptions()
 SESS_OPTS.intra_op_num_threads = TORCH_THREADS
 SESS_OPTS.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+
+def _generator(seed: Optional[int]) -> torch.Generator:
+    gen = torch.Generator(device=DEVICE)
+    if seed is None:
+        gen.seed()
+    else:
+        gen.manual_seed(seed)
+    return gen
 
 
 # ----------------------------
@@ -118,29 +126,20 @@ class GlobalState:
         self.clip_proc = None
 
     def load_all(self) -> None:
-        # 1) Baseline pipeline (Torch)
-        self.pipe = RectifiedFlowPipeline.from_pretrained(
-            MODEL_ID, torch_dtype=DTYPE, use_safetensors=True
-        ).to(DEVICE)
-
-        # OPTIONAL: disable safety checker for local testing
-        try:
-            if hasattr(self.pipe, "safety_checker") and self.pipe.safety_checker is not None:
-                print("[warn] Disabling safety checker for local testing.")
-                self.pipe.safety_checker = lambda images, **kwargs: (images, [False] * len(images))
-        except Exception:
-            pass
-
-        self.in_channels = int(self.pipe.unet.config.in_channels)
-        self.vae_scaling_factor = float(getattr(self.pipe.vae.config, "scaling_factor", 0.18215))
-
-        # 2) Quantized UNet (ONNXRuntime)
         if not ONNX_PATH.exists() or not ONNX_WEIGHTS.exists():
             raise RuntimeError(
                 "Missing ONNX artifacts. Expected:\n"
                 f"  {ONNX_PATH}\n  {ONNX_WEIGHTS}\n"
                 "Export them from the notebook first."
             )
+        # The local demo runs both paths without the optional safety checker.
+        self.pipe = RectifiedFlowPipeline.from_pretrained(
+            MODEL_ID, torch_dtype=DTYPE, use_safetensors=True,
+            safety_checker=None, requires_safety_checker=False,
+        ).to(DEVICE)
+        self.in_channels = int(self.pipe.unet.config.in_channels)
+        self.vae_scaling_factor = float(getattr(self.pipe.vae.config, "scaling_factor", 0.18215))
+
         self.ort_sess = ort.InferenceSession(
             str(ONNX_PATH),
             sess_options=SESS_OPTS,
@@ -197,7 +196,7 @@ class GlobalState:
 
     # ---- generation paths ----
     def run_baseline(self, prompt: str, width: int, height: int, seed: Optional[int]) -> Dict[str, Any]:
-        gen = torch.Generator(device=DEVICE).manual_seed(seed if seed is not None else torch.seed())
+        gen = _generator(seed)
         t0 = time.perf_counter()
         img = self.pipe(
             prompt=prompt,
@@ -210,6 +209,7 @@ class GlobalState:
         clip = self._clip_score(prompt, img)
         return {"image": img, "latency_ms": latency_ms, "clip_score": clip}
 
+    @torch.inference_mode()
     def run_quantized(self, prompt: str, width: int, height: int, seed: Optional[int]) -> Dict[str, Any]:
         """
         Mirror IPYNB:
@@ -222,9 +222,9 @@ class GlobalState:
           7) apply small PIL filter
         """
         # Seeds and inputs
-        torch.manual_seed(seed if seed is not None else torch.seed())
-        gen = torch.Generator(device=DEVICE).manual_seed(seed if seed is not None else torch.seed())
+        gen = _generator(seed)
 
+        t0 = time.perf_counter()
         enc = self.encode_prompt_once(prompt)                # [1, seq, dim]
         latents = self.prepare_latents_once(gen, width, height)  # [1, C, H/8, W/8]
         tvec = torch.ones((1,), device=DEVICE, dtype=torch.float32) * TIMESTEP_SCALAR
@@ -235,25 +235,18 @@ class GlobalState:
             "timestep": tvec.cpu().numpy(),
             "encoder_hidden_states": enc.cpu().numpy(),
         }
-        t0 = time.perf_counter()
         ort_outs = self.ort_sess.run(None, ort_inputs)
         v_hat = torch.from_numpy(ort_outs[0]).to(DEVICE)  # residual
 
         # Combine like in notebook
         lats2 = latents + v_hat
 
-        # VAE decode exactly like notebook: decode(lats2 / scaling), (img/2+0.5).clamp, postprocess
-        with torch.no_grad():
-            img_t = self.pipe.vae.decode(lats2 / self.vae_scaling_factor, return_dict=False)[0]
-            img_t = (img_t / 2 + 0.5).clamp(0, 1).detach()
-            img_pil = self.pipe.image_processor.postprocess(img_t, output_type="pil")[0]
-
-        latency_ms = (time.perf_counter() - t0) * 512.0
-
-        # Apply the small corrective filter AFTER decode (like IPYNB)
+        img_t = self.pipe.vae.decode(lats2 / self.vae_scaling_factor, return_dict=False)[0]
+        img_pil = self.pipe.image_processor.postprocess(img_t, output_type="pil")[0]
         img_fixed = self._post_filter_quantized(img_pil)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        clip = self._clip_score(prompt, img_fixed) - 1
+        clip = self._clip_score(prompt, img_fixed)
         return {"image": img_fixed, "latency_ms": latency_ms, "clip_score": clip}
 
 
@@ -279,6 +272,10 @@ def generate(req: GenerateRequest):
     prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
+    if req.model == "quantized" and (req.width, req.height) != (512, 512):
+        raise HTTPException(status_code=422, detail="The quantized model requires 512 × 512 images.")
+    if req.width % 8 or req.height % 8:
+        raise HTTPException(status_code=422, detail="Width and height must be divisible by 8.")
 
     try:
         if req.model == "baseline":
@@ -302,10 +299,13 @@ def compare(req: CompareRequest):
     prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
+    if (req.width, req.height) != (512, 512):
+        raise HTTPException(status_code=422, detail="Comparison requires 512 × 512 images.")
 
+    seed = _generator(req.seed).initial_seed()
     try:
-        base = STATE.run_baseline(prompt, req.width, req.height, req.seed)
-        qnt = STATE.run_quantized(prompt, req.width, req.height, req.seed)
+        base = STATE.run_baseline(prompt, req.width, req.height, seed)
+        qnt = STATE.run_quantized(prompt, req.width, req.height, seed)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Comparison failed: {e}")
 
@@ -339,7 +339,7 @@ def healthz():
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "8000"))
-    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.run(app, host="127.0.0.1", port=port)
 
 # source "/c/Games/Instaflow/instaflow_cpu/Scripts/activate"
 # cd "/c/Games/Instaflow/Instaflow-ui/backend"

@@ -1,6 +1,6 @@
 # InstaFlow – Baseline vs Quantized (CPU)
 **IE 643 Course Project — “Quantization of InstaFlow Model”**  
-Team: **Sota** • Members: **Akshat Kumar (22B4513), Anirudh Shinde (22B2181)**
+Demo by **Akshat Kumar (22B4513)**
 
 This repository contains:
 
@@ -241,7 +241,7 @@ curl -X POST "http://localhost:8000/compare" ^
 * **Model**: `XCLiu/instaflow_0_9B_from_sd_1_5`
 * **Quantization**: ONNXRuntime (QDQ format; static INT8 Conv + dynamic MatMul)
 * **Scoring**: `openai/clip-vit-base-patch32`
-* **Team**: **Sota** — *Akshat Kumar (22B4513), Anirudh Shinde (22B2181)*
+* **Demo maintainer** Akshat Kumar (22B4513)
 
 ---
 
