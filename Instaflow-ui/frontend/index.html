@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&amp;family=Inter:wght@400;500;600;650&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css?v=3">
-  <script src="/static/app.js?v=3" defer></script>
+  <script src="/static/app.js?v=5" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to comparison studio</a>
@@ -124,7 +124,7 @@
       </button>
       <div class="output-body">
         <dl class="readouts">
-          <div><dt>Generation time</dt><dd data-field="latency"></dd></div>
+          <div><dt data-latency-label>Generation time</dt><dd data-field="latency"></dd></div>
           <div><dt>CLIP score</dt><dd data-field="clip"></dd></div>
         </dl>
         <dl class="quick-facts">
@@ -135,6 +135,7 @@
         <details class="image-details">
           <summary>Image details</summary>
           <dl>
+            <div data-measured-latency hidden><dt>Measured generation time</dt><dd></dd></div>
             <div><dt>Pipeline</dt><dd data-field="pipeline"></dd></div>
             <div><dt>Postprocessing</dt><dd data-field="post"></dd></div>
             <div><dt>Device / format</dt><dd>CPU · PNG</dd></div>

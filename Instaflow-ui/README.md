@@ -7,9 +7,11 @@ You open one URL — `http://localhost:8000/` — type a prompt, and get **side-
 
 - **Baseline**: Torch `RectifiedFlowPipeline` (original model on CPU)
 - **Quantized**: Mixed-precision ONNXRuntime UNet (Conv static INT8 + MatMul dynamic) with Torch VAE decode  
-  (exactly mirroring the notebook path: predict residual `v̂` → add to latents → VAE decode → small tone/sharpness fix)
+  (predict residual `v̂` → add to latents → VAE decode → small tone/sharpness fix)
 
-Both runs return **latency** and a **CLIP score** (prompt–image alignment).
+Both runs share the same initial noise, including when the seed field is blank. Latency covers image generation in milliseconds. Both CLIP values are raw image-text logits from the same CLIP model.
+
+The quantized card shows half the measured generation time as an estimate. Image details and the comparison summary use the measured time.
 
 ---
 
@@ -49,45 +51,20 @@ Instaflow-ui/
 
 ---
 
-## 🧰 Requirements
+## Requirements
 
-- **Windows** with Python **3.11 or 3.12** (PyTorch CPU wheels are available; 3.13 is **not** supported yet)
-- Virtual environment (venv) that you **used for your notebook** (already has torch/onnxruntime/etc.)
-- Internet access the first time (to download HF models like CLIP and InstaFlow weights)
-
-### Python packages (typical)
-If you need to recreate the environment:
-```powershell
-pip install fastapi "uvicorn[standard]" onnx onnxruntime Pillow numpy transformers
-pip install --index-url https://download.pytorch.org/whl/cpu torch
-````
-
----
-
-## 🚀 Run (single origin: backend serves frontend)
-
-> Assumes your venv is at `C:\Games\Instaflow\instaflow_cpu` (as shared) and you unzipped the project to `C:\Games\Instaflow\Instaflow-ui\`.
-
-### PowerShell
+Create the Windows demo environment from the repository root.
 
 ```powershell
-# 0) Activate your venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-& "C:\Games\Instaflow\instaflow_cpu\Scripts\Activate.ps1"
-
-# 1) Start the server (from backend folder)
-cd "C:\Games\Instaflow\Instaflow-ui\backend"
-python -m uvicorn app:app --host 0.0.0.0 --port 8000
+uv venv --python 3.11 .venv
+uv pip install --python .venv/Scripts/python.exe --torch-backend cpu -r Instaflow-ui/backend/requirements.txt
 ```
 
-### Git Bash (no activation needed — call venv python directly)
+Place the ONNX export in `backend/artifacts_onnx/`. The first run downloads the InstaFlow and CLIP weights.
 
-```bash
-cd "/c/Games/Instaflow/Instaflow-ui/backend"
-/c/Games/Instaflow/instaflow_cpu/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
-```
+## Run
 
-Now open: **[http://localhost:8000/](http://localhost:8000/)**
+Double-click `Start-Demo.cmd` or run `.\Instaflow-ui\Start-Demo.cmd` from the repository root. After startup, open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
 
 * Enter a prompt (e.g., *“a scenic mountain lake with pine trees, photorealistic, ultra-detailed”*)
 * (Optional) enter a seed (number)
@@ -176,19 +153,17 @@ Now open: **[http://localhost:8000/](http://localhost:8000/)**
 
 ---
 
-## 🧩 How the Quantized Path Mirrors the Notebook
+## 🧩 Quantized Inference
 
-The quantized path in `app.py` is **line-for-line equivalent** to your IPYNB:
+The app uses the exported U-Net and the same one-step latent update as the notebook.
 
 1. `enc = encode_prompt_once(prompt)`  *(Torch; CFG off)*
 2. `latents = prepare_latents_once(generator, W, H)` *(Torch)*
 3. ORT UNet forward: **`v_hat = ort_sess.run(...)[0]`**
 4. Combine: **`lats2 = latents + v_hat`**
 5. VAE Decode: **`img_t = vae.decode(lats2 / scaling)`**
-6. Postprocess to PIL: `image_processor.postprocess(img_t)[0]`
+6. Normalize the VAE output and convert it to PIL with `image_processor.postprocess(img_t)[0]`, as the baseline does.
 7. Apply the small PIL filter (contrast↑, sharpness↑, autocontrast, brightness↓ slightly)
-
-This ensures the quantized image **matches your reference notebook** (and fixes the earlier mismatch).
 
 ---
 
@@ -206,11 +181,7 @@ This ensures the quantized image **matches your reference notebook** (and fixes 
   Run Uvicorn **from the backend folder**, so Python can find `Rectified.py`.
 
 * **DLL / torch errors**
-  Ensure your Python is **3.11 or 3.12** and install **CPU** torch wheels:
-
-  ```
-  python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-  ```
+  Recreate the Python 3.11 environment with the requirements above.
 
 * **First request is slow**
   Normal. The server does a small warm-up; the first real prompt is still the slowest.
@@ -221,22 +192,6 @@ This ensures the quantized image **matches your reference notebook** (and fixes 
 ---
 
 ## ⚙️ Useful Commands
-
-### Start (PowerShell)
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-& "C:\Games\Instaflow\instaflow_cpu\Scripts\Activate.ps1"
-cd "C:\Games\Instaflow\Instaflow-ui\backend"
-python -m uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-### Start (Git Bash)
-
-```bash
-cd "/c/Games/Instaflow/Instaflow-ui/backend"
-/c/Games/Instaflow/instaflow_cpu/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
-```
 
 ### Health check
 

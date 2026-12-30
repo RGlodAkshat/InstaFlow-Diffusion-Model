@@ -43,6 +43,8 @@ Thumbs.db
 
 # ORT / export artifacts & runs
 artifacts_onnx/
+Instaflow-ui/backend/Output_Images/
+Instaflow-ui/backend/tests_out/
 runs/
 tmp/
 tmp_quant/

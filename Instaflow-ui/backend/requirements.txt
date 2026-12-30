@@ -1,0 +1,12 @@
+accelerate==1.2.1
+diffusers==0.30.3
+fastapi==0.115.12
+huggingface-hub==0.27.1
+numpy==1.26.4
+onnx==1.17.0
+onnxruntime==1.20.1
+Pillow==13.0.0
+requests==2.34.2
+torch==2.6.0
+transformers==4.49.0
+uvicorn==0.34.3

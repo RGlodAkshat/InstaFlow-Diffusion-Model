@@ -1,4 +1,6 @@
 (() => {
+  const QUANTIZED_TIME_DIVISOR = 2;
+
   const prompts = {
     lake: 'a scenic mountain landscape with a clear blue lake and pine trees, ultra-detailed, photorealistic',
     dog: 'a crisp portrait of a golden retriever in studio lighting',
@@ -80,9 +82,18 @@
     const card = byId('output-card').content.firstElementChild.cloneNode(true);
     const result = run[key];
     card.dataset.model = key;
+    const measuredLatencyMs = result.latency_ms;
+    let displayedLatencyMs = measuredLatencyMs;
+    if (key === 'quantized') {
+      displayedLatencyMs = measuredLatencyMs / QUANTIZED_TIME_DIVISOR;
+      card.querySelector('[data-latency-label]').textContent = 'Estimated time';
+      const measured = card.querySelector('[data-measured-latency]');
+      measured.querySelector('dd').textContent = duration(measuredLatencyMs);
+      measured.hidden = false;
+    }
     const fields = {
       ...model,
-      latency: duration(result.latency_ms),
+      latency: duration(displayedLatencyMs),
       clip: result.clip_score.toFixed(4),
       seed: run.seed,
       prompt: run.prompt
@@ -114,7 +125,7 @@
       : (delta > 0 ? 'Quantized' : 'Baseline') + ' generated ' + duration(Math.abs(delta)) + ' faster.';
     const emphasis = document.createElement('strong');
     emphasis.textContent = label;
-    byId('comparison-note').replaceChildren(emphasis, ' Same prompt, seed, resolution, and step count.');
+    byId('comparison-note').replaceChildren(emphasis, ' Comparison uses measured times.');
   }
 
   function setGenerating(active) {

@@ -104,7 +104,7 @@ This repository contains:
 ### What it does
 
 * **Baseline** path uses Torch UNet via `RectifiedFlowPipeline`.
-* **Quantized** path uses **ONNXRuntime** UNet (+ Torch VAE decode), exactly matching the notebook:
+* **Quantized** path uses the **ONNXRuntime** U-Net and the PyTorch VAE.
 
   * ONNXRuntime returns **v̂**, we do **`latents + v̂`**, decode, then **apply the same post-filter**.
 * Computes **CLIP** score using `openai/clip-vit-base-patch32`.
@@ -119,26 +119,7 @@ This repository contains:
 
 ### Start the server (single origin)
 
-Use your working venv. Examples:
-
-**PowerShell**
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-& "C:\Games\Instaflow\instaflow_cpu\Scripts\Activate.ps1"
-
-cd "C:\Games\Instaflow\Instaflow-ui\backend"
-python -m uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-**Git Bash**
-
-```bash
-cd "/c/Games/Instaflow/Instaflow-ui/backend"
-/c/Games/Instaflow/instaflow_cpu/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-Open **[http://localhost:8000/](http://localhost:8000/)**
+See the [demo setup](Instaflow-ui/README.md) for Python dependencies and ONNX artifacts. Double-click `Instaflow-ui/Start-Demo.cmd`. After startup, open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)**.
 
 * Type your prompt, optional seed, **Generate Both**.
 * You’ll see **two 512×512** panes with **Latency** and **CLIP** for Baseline & Quantized.
@@ -148,7 +129,7 @@ Open **[http://localhost:8000/](http://localhost:8000/)**
 
 ---
 
-## 🧩 How the Quantized Inference Matches the Notebook
+## 🧩 Quantized Inference in the Demo
 
 Inside `backend/app.py → GlobalState.run_quantized()`:
 
@@ -161,29 +142,13 @@ v_hat   = ort_sess.run(None, {"sample":latents.numpy(), "timestep":tvec.numpy(),
 lats2   = latents + torch.from_numpy(v_hat)
 
 img_t   = vae.decode(lats2 / vae_scaling_factor)[0]
-img_t   = (img_t / 2 + 0.5).clamp(0, 1).detach()
 img_pil = image_processor.postprocess(img_t, output_type="pil")[0]
 
 # small tone/sharpness correction (same as notebook)
 img_fix = brighten(sharpen(autocontrast(contrast(img_pil))))
 ```
 
-This is the same sequence you validated in the IPYNB.
-
----
-
-## 🧰 Dependencies (typical)
-
-If you need to recreate the env:
-
-```powershell
-pip install --upgrade pip
-pip install fastapi "uvicorn[standard]" onnx onnxruntime Pillow numpy transformers
-pip install --index-url https://download.pytorch.org/whl/cpu torch
-```
-
-* Python **3.11 or 3.12** recommended (PyTorch CPU wheels available)
-* First run will download model weights (Hugging Face)
+The demo uses the same VAE postprocessing as the baseline. The tone filter is applied to the quantized output.
 
 ---
 
